@@ -96,6 +96,7 @@ PICGO_CLOUD_CONFIG_SYNC_STARTING: Config sync started...
 PICGO_CLOUD_CONFIG_SYNC_CONFLICT_TITLE: "Conflict Detected (${count})"
 PICGO_CLOUD_CONFIG_SYNC_CHOOSE_ALL_LOCAL: Choose All Local
 PICGO_CLOUD_CONFIG_SYNC_CHOOSE_ALL_CLOUD: Choose All Cloud
+PICGO_CONFIG_VERSION_CONFLICT: Config has been updated from cloud. Your changes cannot be saved. Please refresh and try again.
 PICGO_CLOUD_CONFIG_SYNC_RESET_ALL: Reset All
 PICGO_CLOUD_CONFIG_SYNC_LOCAL_VERSION: Local Version
 PICGO_CLOUD_CONFIG_SYNC_CLOUD_VERSION: Cloud Version

@@ -49,7 +49,11 @@ export const settingsStoreActions = {
     const persistedPatch = buildPersistedSettingsPatch(patch)
 
     if (Object.keys(persistedPatch).length > 0) {
-      await settingsAdapter.savePatch(persistedPatch)
+      const saveResult = await settingsAdapter.savePatch(persistedPatch)
+      if (!saveResult.accepted) {
+        await appActions.refreshAppConfig()
+        throw new Error('Config version conflict: a newer version was synced from cloud. Please try again.')
+      }
     }
 
     if (typeof patch.autoStart === 'boolean') {

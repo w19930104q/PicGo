@@ -42,6 +42,10 @@ import {
   type IPicGoCloudConfigSyncState
 } from '#/types/cloudConfigSync'
 
+import { bumpConfigVersion } from '~/main/utils/configVersion'
+
+import { notifyAppConfigUpdated } from '~/main/utils/appConfigNotifier'
+
 const cloudRouter = new RPCRouter()
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000
@@ -368,14 +372,20 @@ cloudRouter
         picgo.saveConfig({
           'settings.picgoCloud.encryptionMethod': IPicGoCloudEncryptionMethod.AUTO
         })
+        bumpConfigVersion()
+        notifyAppConfigUpdated()
       } else if (mode === IPicGoCloudEncryptionMethod.SSE) {
         picgo.saveConfig({
           'settings.picgoCloud.encryptionMethod': IPicGoCloudEncryptionMethod.SSE
         })
+        bumpConfigVersion()
+        notifyAppConfigUpdated()
       } else {
         picgo.saveConfig({
           'settings.picgoCloud.encryptionMethod': IPicGoCloudEncryptionMethod.E2EE
         })
+        bumpConfigVersion()
+        notifyAppConfigUpdated()
       }
       return ok(getLocalEncryptionMethod())
     } catch (e) {
@@ -446,6 +456,10 @@ cloudRouter
       } else {
         clearConfigSyncSession()
         logConfigSyncOutcome('sync', res.status, res.message)
+        if (res.status === SyncStatus.SUCCESS) {
+          bumpConfigVersion()
+          notifyAppConfigUpdated()
+        }
       }
 
       const localized = localizeConfigSyncResult(res.status, res.message)
@@ -537,6 +551,8 @@ cloudRouter
 
       if (applyRes.status === SyncStatus.SUCCESS) {
         clearConfigSyncSession()
+        bumpConfigVersion()
+        notifyAppConfigUpdated()
       } else {
         // Keep conflict session so the user can retry.
         configSyncSessionStatus = IPicGoCloudConfigSyncSessionStatus.CONFLICT

@@ -29,6 +29,7 @@ export interface PicGoCloudUserInfoState {
 export interface AppStoreState {
   defaultPicBed: string
   appConfig: AppConfig | null
+  configVersion: number
   picBeds: IPicBedType[]
   providers: ProviderUploaderSummary[]
   providerSchemas: Record<string, ProviderUploaderSchema>
@@ -42,6 +43,7 @@ export interface AppStoreState {
 export const initialAppStoreState: AppStoreState = {
   defaultPicBed: PICGO_CLOUD_UPLOADER_TYPE,
   appConfig: null,
+  configVersion: 0,
   picBeds: [],
   providers: [],
   providerSchemas: {},

@@ -41,6 +41,9 @@ import { i18nManager, T } from '~/main/i18n'
 import { notifyAppConfigUpdated } from '~/main/utils/appConfigNotifier'
 import { rpcServer } from './rpc'
 
+import { CONFIG_VERSION_CONFLICT } from '#/events/constants'
+import { getConfigVersion, bumpConfigVersion, isVersionStale } from '~/main/utils/configVersion'
+
 const STORE_PATH = path.dirname(dbPathChecker())
 
 // get uploader or transformer config
@@ -168,10 +171,25 @@ const handleRemoveFiles = () => {
 }
 
 const handlePicGoSaveConfig = () => {
-  ipcMain.handle(PICGO_SAVE_CONFIG, (_event, data: IObj) => {
-    picgo.saveConfig(data)
+  ipcMain.handle(PICGO_SAVE_CONFIG, (_event, data: IObj & { _configVersion?: number }) => {
+    const incomingVersion = typeof data._configVersion === 'number' ? data._configVersion : undefined
+
+    if (incomingVersion !== undefined && isVersionStale(incomingVersion)) {
+      const currentVersion = getConfigVersion()
+      logger.warn(`[config-version] rejecting stale save: incoming=${incomingVersion} current=${currentVersion}`)
+      _event.sender.send(CONFIG_VERSION_CONFLICT, currentVersion)
+      return { accepted: false, currentVersion }
+    }
+
+    const { _configVersion, ...configData } = data
+    picgo.saveConfig(configData)
+
+    if (incomingVersion !== undefined) {
+      bumpConfigVersion()
+    }
+
     notifyAppConfigUpdated()
-    return true
+    return { accepted: true }
   })
 }
 

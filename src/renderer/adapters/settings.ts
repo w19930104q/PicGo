@@ -6,10 +6,10 @@ import { ipc } from '@/utils/bridge'
 
 export const settingsAdapter = {
   async savePatch (patch: IStringKeyMap) {
-    await saveConfig(patch)
+    return saveConfig(patch)
   },
   async saveSingle (path: string, value: unknown) {
-    await saveConfig(path, value)
+    return saveConfig(path, value)
   },
   setAutoStart (value: boolean) {
     sendToMain('autoStart', value)

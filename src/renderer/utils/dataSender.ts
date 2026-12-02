@@ -2,8 +2,14 @@ import { GET_PICBEDS, OPEN_URL, PICGO_GET_CONFIG, PICGO_OPEN_FILE, PICGO_SAVE_CO
 import { v4 as uuid } from 'uuid'
 import { IRPCActionType } from '~/universal/types/enum'
 import { ipc } from './bridge'
+import { getConfigVersion, setConfigVersion } from './configVersionStore'
 
-export async function saveConfig (_config: IObj | string, value?: any) {
+interface SaveConfigResult {
+  accepted: boolean
+  currentVersion?: number
+}
+
+export async function saveConfig (_config: IObj | string, value?: any): Promise<SaveConfigResult> {
   let config
   if (typeof _config === 'string') {
     config = {
@@ -12,7 +18,18 @@ export async function saveConfig (_config: IObj | string, value?: any) {
   } else {
     config = _config
   }
-  await ipc.invoke(PICGO_SAVE_CONFIG, config)
+  const result = await ipc.invoke<SaveConfigResult>(PICGO_SAVE_CONFIG, {
+    ...config,
+    _configVersion: getConfigVersion()
+  })
+
+  const finalResult = result ?? { accepted: true }
+
+  if (finalResult.accepted) {
+    setConfigVersion(getConfigVersion() + 1)
+  }
+
+  return finalResult
 }
 
 export function getConfig<T> (key?: string): Promise<T | undefined> {

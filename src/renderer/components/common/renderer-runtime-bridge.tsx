@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { APP_CONFIG_UPDATED } from '#/events/constants'
+import { APP_CONFIG_UPDATED, CONFIG_VERSION_CONFLICT } from '#/events/constants'
 import { IRPCActionType } from '~/universal/types/enum'
 import { AlbumSource } from '#/types/cloudAlbum'
 import { appActions } from '@/store'
@@ -19,6 +19,18 @@ export function RendererRuntimeBridge () {
     }
 
     return ipc.on(APP_CONFIG_UPDATED, handleAppConfigUpdated)
+  }, [])
+
+  // Handle config version conflict: refresh config after a stale save was rejected by main.
+  useEffect(() => {
+    const handleConfigVersionConflict = (currentVersion: number) => {
+      appActions.setConfigVersionFromSync(currentVersion)
+      appActions.refreshAppConfig().catch((error) => {
+        console.error('Failed to refresh renderer app state after version conflict', error)
+      })
+    }
+
+    return ipc.on(CONFIG_VERSION_CONFLICT, handleConfigVersionConflict)
   }, [])
 
   // Sync album source changes from other renderer windows (relayed via main process RPC).
