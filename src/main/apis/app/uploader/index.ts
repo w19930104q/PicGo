@@ -5,6 +5,7 @@ import {
 } from 'electron'
 import type { IpcMainEvent, WebContents } from 'electron'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import crypto from 'node:crypto'
 import dayjs from 'dayjs'
 import isEqual from 'lodash/isEqual'
 import picgo from '@core/picgo'
@@ -14,7 +15,7 @@ import util from 'util'
 import { resolveUploadOptions } from 'picgo'
 import type { IPicGo, UploadOptions } from 'picgo'
 import { showNotification, getClipboardFilePathList } from '~/main/utils/common'
-import { GET_RENAME_FILE_NAME, RENAME_FILE_NAME } from '~/universal/events/constants'
+import { GET_RENAME_FILE_NAME, RENAME_FILE_NAME, UPLOAD_BATCH_RESULT } from '~/universal/events/constants'
 import logger from '@core/picgo/logger'
 import { T } from '~/main/i18n'
 import fse from 'fs-extra'
@@ -23,16 +24,21 @@ import { privacyManager } from '~/main/utils/privacyManager'
 import writeFile from 'write-file-atomic'
 import { CLIPBOARD_IMAGE_FOLDER } from '~/universal/utils/static'
 import { dataReportManager } from '~/main/utils/dataReport'
-import type { UploadTask } from './types'
+import type { UploadTask, UploadBatchResult, RetryTask } from './types'
 
 interface UploadTaskContext {
   active: boolean
   renameCleanups: Set<() => void>
   task: UploadTask
+  batchId: string | null
 }
 
 const isAvailableWebContents = (webContents: WebContents | undefined): webContents is WebContents => {
   return webContents !== undefined && !webContents.isDestroyed()
+}
+
+const generateBatchId = (): string => {
+  return crypto.randomUUID()
 }
 
 const waitForRename = (
@@ -102,10 +108,6 @@ interface IUploaderConfigSnapshot {
   configName: string
 }
 
-/**
- * Resolve the config selected for this request before uploading. Only uploads
- * without a profile override use the globally active config as a fallback.
- */
 const getActiveUploaderConfigSnapshot = (options?: UploadOptions): IUploaderConfigSnapshot | null => {
   const resolved = resolveUploadOptions(picgo, options)
   if (resolved) {
@@ -138,6 +140,69 @@ const applyUploaderConfigSnapshot = (
     item._configId = snapshot.configId
     item._configName = snapshot.configName
   })
+}
+
+/**
+ * Determine which inputs from the original batch failed to produce a successful output.
+ * Matches by origin (full path stored by PicGo core) with fallback to fileName (basename).
+ */
+const computeFailedInputs = (
+  input: IUploadOption | undefined,
+  output: ImgInfo[]
+): Array<{ input: string, error: string }> => {
+  if (!input || !Array.isArray(input) || input.length === 0) {
+    return []
+  }
+  const inputPaths = input.filter((item): item is string => typeof item === 'string')
+  if (inputPaths.length === 0) {
+    return []
+  }
+
+  // Build index: full path → input, basename → [inputs with that basename]
+  const inputByPath = new Map<string, string>()
+  const inputByBasename = new Map<string, string[]>()
+  for (const inputPath of inputPaths) {
+    inputByPath.set(inputPath, inputPath)
+    const basename = path.basename(inputPath)
+    const entries = inputByBasename.get(basename) ?? []
+    entries.push(inputPath)
+    inputByBasename.set(basename, entries)
+  }
+
+  const succeeded = new Set<string>()
+  for (const img of output) {
+    if (!img.imgUrl) continue
+    // Match by origin (full path stored by PicGo core)
+    if (typeof img.origin === 'string' && img.origin.length > 0) {
+      if (inputByPath.has(img.origin)) {
+        succeeded.add(img.origin)
+        continue
+      }
+    }
+    // Fallback: match by fileName (basename)
+    if (typeof img.fileName === 'string' && img.fileName.length > 0) {
+      const candidates = inputByBasename.get(img.fileName)
+      if (candidates && candidates.length > 0) {
+        if (candidates.length === 1) {
+          succeeded.add(candidates[0])
+          continue
+        }
+        for (const candidate of candidates) {
+          if (!succeeded.has(candidate)) {
+            succeeded.add(candidate)
+            break
+          }
+        }
+      }
+    }
+  }
+
+  return inputPaths
+    .filter((inputPath) => !succeeded.has(inputPath))
+    .map((inputPath) => ({
+      input: inputPath,
+      error: 'UPLOAD_TIMEOUT_OR_FAILED'
+    }))
 }
 
 class Uploader {
@@ -206,6 +271,15 @@ class Uploader {
     context.renameCleanups.clear()
   }
 
+  private sendBatchResult (webContents: WebContents | undefined, result: UploadBatchResult) {
+    if (!isAvailableWebContents(webContents)) return
+    try {
+      webContents.send(UPLOAD_BATCH_RESULT, result)
+    } catch (error: unknown) {
+      logger.error(error)
+    }
+  }
+
   /**
    * use electron's clipboard image to upload
    */
@@ -223,8 +297,6 @@ class Uploader {
         const baseDir = picgo.baseDir
         const fileName = `${dayjs().format('YYYYMMDDHHmmssSSS')}.png`
         filePath = path.join(baseDir, CLIPBOARD_IMAGE_FOLDER, fileName)
-        // PicGo-Core only creates this folder when its own clipboard script runs,
-        // so it may not exist yet when the built-in clipboard is used.
         await fse.ensureDir(path.dirname(filePath))
         await writeFile(filePath, buffer)
         return await this.upload({ ...clipboardTask, input: [filePath] })
@@ -245,13 +317,109 @@ class Uploader {
     }
   }
 
+  /**
+   * Retry failed uploads from a previous batch. Uses the original file paths
+   * stored in the batch result. Calls picgo.upload directly (not this.upload)
+   * so that the retry does not generate a new batch-id or duplicate batch result.
+   */
+  async retryFailedUploads (retryTask: RetryTask, webContents?: WebContents): Promise<UploadBatchResult> {
+    const { batchId, failedInputs } = retryTask
+    logger.info(`retrying ${failedInputs.length} failed uploads for batch ${batchId}`)
+
+    if (failedInputs.length === 0) {
+      return { batchId, success: [], failed: [] }
+    }
+
+    const startTime = Date.now()
+    const privacyCheckRes = await privacyManager.check()
+    if (!privacyCheckRes) {
+      return {
+        batchId,
+        success: [],
+        failed: failedInputs.map((input) => ({ input, error: 'PRIVACY_TIPS' }))
+      }
+    }
+
+    const configSnapshot = getActiveUploaderConfigSnapshot(undefined)
+    const type = picgo.getConfig<string>('picBed.uploader') || picgo.getConfig<string>('picBed.current')
+    const canPinConfig = configSnapshot !== null &&
+      Boolean(picgo.helper.uploader.get(configSnapshot.uploader)) &&
+      picgo.uploaderConfig.getConfigList(configSnapshot.uploader).some(config =>
+        config._id === configSnapshot.configId && isEqual(config, picgo.getConfig(`picBed.${configSnapshot.uploader}`))
+      )
+    const uploadOptions = canPinConfig
+      ? { uploader: configSnapshot.uploader, configId: configSnapshot.configId }
+      : undefined
+
+    let output: ImgInfo[] | Error
+    try {
+      output = await picgo.upload(failedInputs, uploadOptions)
+    } catch (e: unknown) {
+      logger.error(e)
+      return {
+        batchId,
+        success: [],
+        failed: failedInputs.map((input) => ({ input, error: util.format(e instanceof Error ? e.message : e) }))
+      }
+    }
+
+    if (!Array.isArray(output)) {
+      return {
+        batchId,
+        success: [],
+        failed: failedInputs.map((input) => ({ input, error: 'RETRY_FAILED' }))
+      }
+    }
+
+    const successItems = output.filter((item: ImgInfo) => item.imgUrl)
+    applyUploaderConfigSnapshot(successItems, canPinConfig ? configSnapshot : null)
+
+    if (isAvailableWebContents(webContents)) {
+      try {
+        await dataReportManager.reportUploadData(webContents, {
+          fromClipboard: false,
+          duration: Date.now() - startTime,
+          outputList: successItems
+        })
+      } catch (e: unknown) {
+        logger.error(e)
+      }
+    }
+
+    // Match succeeded files back to input paths
+    const succeeded = new Set<string>()
+    for (const img of successItems) {
+      if (typeof img.origin === 'string' && img.origin.length > 0) {
+        succeeded.add(img.origin)
+      } else if (typeof img.fileName === 'string' && img.fileName.length > 0) {
+        const candidate = failedInputs.find((p) => path.basename(p) === img.fileName && !succeeded.has(p))
+        if (candidate) {
+          succeeded.add(candidate)
+        }
+      }
+    }
+
+    const stillFailed = failedInputs
+      .filter((inputPath) => !succeeded.has(inputPath))
+      .map((inputPath) => ({ input: inputPath, error: 'RETRY_FAILED' }))
+
+    return {
+      batchId,
+      success: successItems,
+      failed: stillFailed
+    }
+  }
+
   async upload (task: UploadTask = {}): Promise<ImgInfo[] | false> {
-    // Capture the caller's values before any await; each task keeps its original window.
     const capturedTask: UploadTask = { ...task, options: task.options && { ...task.options } }
+    const hasExplicitInput = Array.isArray(capturedTask.input) && capturedTask.input.length > 0
+    const batchId = hasExplicitInput ? generateBatchId() : null
+
     const context: UploadTaskContext = {
       active: true,
       renameCleanups: new Set(),
-      task: capturedTask
+      task: capturedTask,
+      batchId
     }
     return await this.uploadTaskStorage.run(context, async () => {
       try {
@@ -260,15 +428,10 @@ class Uploader {
           throw Error(T('PRIVACY_TIPS'))
         }
         const startTime = Date.now()
-        // Snapshot this request's uploader config before uploading, so concurrent
-        // uploads and config switches cannot mis-attribute album items.
         const configSnapshot = getActiveUploaderConfigSnapshot(capturedTask.options)
         const hasUploadSelector = Boolean(
           capturedTask.options?.uploader || capturedTask.options?.configId || capturedTask.options?.configName
         )
-        // 显式 selector 解析到已保存的配置时，读取剪贴板前就固定其 ID：Core 会在读取
-        // 剪贴板期间重新解析 options，不固定就会落到切换后的 profile 上。
-        // 无 selector 时仍需确认活动 mirror 与已保存配置一致，保留原上传目标。
         const canPinConfig = configSnapshot !== null &&
           Boolean(picgo.helper.uploader.get(configSnapshot.uploader)) &&
           picgo.uploaderConfig.getConfigList(configSnapshot.uploader).some(config =>
@@ -277,13 +440,16 @@ class Uploader {
         const uploadOptions = canPinConfig
           ? { ...capturedTask.options, uploader: configSnapshot.uploader, configId: configSnapshot.configId }
           : capturedTask.options
+
         const output = await picgo.upload(capturedTask.input, uploadOptions)
+
         if (Array.isArray(output) && output.some((item: ImgInfo) => item.imgUrl)) {
           applyUploaderConfigSnapshot(output, canPinConfig || hasUploadSelector ? configSnapshot : null)
+
           if (context.active && isAvailableWebContents(capturedTask.webContents)) {
             try {
               await dataReportManager.reportUploadData(capturedTask.webContents, {
-                fromClipboard: !capturedTask.input,
+                fromClipboard: !hasExplicitInput,
                 duration: Date.now() - startTime,
                 outputList: output
               })
@@ -291,8 +457,32 @@ class Uploader {
               logger.error(e)
             }
           }
+
+          // Compute and send batch result for uploads with explicit input
+          if (batchId && hasExplicitInput) {
+            const failedInputs = computeFailedInputs(capturedTask.input, output)
+            const batchResult: UploadBatchResult = {
+              batchId,
+              success: output.filter(item => item.imgUrl),
+              failed: failedInputs
+            }
+            this.sendBatchResult(capturedTask.webContents, batchResult)
+          }
+
           return output.filter(item => item.imgUrl)
         }
+
+        // All failed: report all inputs as failed
+        if (batchId && hasExplicitInput && Array.isArray(capturedTask.input)) {
+          const inputPaths = capturedTask.input.filter((item): item is string => typeof item === 'string')
+          const batchResult: UploadBatchResult = {
+            batchId,
+            success: [],
+            failed: inputPaths.map((inputPath) => ({ input: inputPath, error: 'UPLOAD_FAILED' }))
+          }
+          this.sendBatchResult(capturedTask.webContents, batchResult)
+        }
+
         return false
       } catch (e: unknown) {
         logger.error(e)
@@ -303,6 +493,18 @@ class Uploader {
             clickToCopy: true
           })
         }, 500)
+
+        // Report all inputs as failed on catastrophic error
+        if (batchId && hasExplicitInput && Array.isArray(capturedTask.input)) {
+          const inputPaths = capturedTask.input.filter((item): item is string => typeof item === 'string')
+          const batchResult: UploadBatchResult = {
+            batchId,
+            success: [],
+            failed: inputPaths.map((inputPath) => ({ input: inputPath, error: 'UPLOAD_FAILED' }))
+          }
+          this.sendBatchResult(capturedTask.webContents, batchResult)
+        }
+
         return false
       } finally {
         context.active = false
@@ -313,4 +515,4 @@ class Uploader {
 }
 
 export default new Uploader()
-export type { UploadTask } from './types'
+export type { UploadTask, UploadBatchResult, RetryTask } from './types'

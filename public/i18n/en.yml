@@ -609,3 +609,10 @@ PLUGIN_NO_CONFIG_SCHEMA: This plugin does not expose config schema.
 PLUGIN_NO_TRANSFORMER_SCHEMA: This plugin does not expose transformer schema.
 PLUGIN_NO_README: No README available for this plugin.
 NO_OPTIONS_FOUND: No options found.
+UPLOAD_PARTIAL_FAILED: Upload Partial Failed
+UPLOAD_PARTIAL_FAILED_COUNT: "${success} succeeded, ${failed} failed"
+UPLOAD_ALL_FAILED_COUNT: "All ${count} uploads failed"
+UPLOAD_ALL_SUCCEED_COUNT: "${count} uploads succeeded"
+UPLOAD_RETRY: Retry
+UPLOAD_RETRY_FAILED_COUNT: "${success} succeeded, ${failed} still failed"
+UPLOAD_RETRY_PARTIAL_FAILED: Retry Partial Failed

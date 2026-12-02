@@ -609,3 +609,10 @@ PLUGIN_NO_CONFIG_SCHEMA: 該插件未暴露 config 配置項。
 PLUGIN_NO_TRANSFORMER_SCHEMA: 該插件未暴露 transformer 配置項。
 PLUGIN_NO_README: 該插件暫無 README 內容。
 NO_OPTIONS_FOUND: 沒有可選項
+UPLOAD_PARTIAL_FAILED: 部分上傳失敗
+UPLOAD_PARTIAL_FAILED_COUNT: "${success} 個成功，${failed} 個失敗"
+UPLOAD_ALL_FAILED_COUNT: "全部 ${count} 個上傳失敗"
+UPLOAD_ALL_SUCCEED_COUNT: "${count} 個全部上傳成功"
+UPLOAD_RETRY: 重試
+UPLOAD_RETRY_FAILED_COUNT: "${success} 個成功，${failed} 個仍然失敗"
+UPLOAD_RETRY_PARTIAL_FAILED: 重試部分失敗

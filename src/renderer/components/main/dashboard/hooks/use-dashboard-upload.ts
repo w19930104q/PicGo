@@ -8,16 +8,21 @@ import {
 import { useIPCOn } from '@/hooks/useIPC'
 import { dashboardAdapter } from '@/adapters/dashboard'
 import { webUtils } from '@/utils/bridge'
+import { UPLOAD_BATCH_RESULT } from '#/events/constants'
+import type { UploadBatchResult } from '~/main/apis/app/uploader/types'
 
 interface UseDashboardUploadResult {
   fileInputRef: RefObject<HTMLInputElement | null>
   isUploading: boolean
   uploadProgress: number
+  lastBatchResult: UploadBatchResult | null
   startUpload: () => void
   handleFileChange: (event: ChangeEvent<HTMLInputElement>) => void
   uploadFileList: (files: FileList) => void
   uploadClipboardFiles: () => void
   uploadUrls: (urls: string[]) => void
+  retryLastBatch: () => void
+  clearBatchResult: () => void
 }
 
 function toUploadFiles (files: FileList) {
@@ -39,6 +44,7 @@ function toUploadFiles (files: FileList) {
 export function useDashboardUpload (): UseDashboardUploadResult {
   const [isUploading, setIsUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [lastBatchResult, setLastBatchResult] = useState<UploadBatchResult | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const resetTimeoutRef = useRef<number | null>(null)
 
@@ -61,6 +67,10 @@ export function useDashboardUpload (): UseDashboardUploadResult {
     setUploadProgress(progress)
   })
 
+  useIPCOn(UPLOAD_BATCH_RESULT, (result: UploadBatchResult) => {
+    setLastBatchResult(result)
+  })
+
   useEffect(() => {
     return () => {
       if (resetTimeoutRef.current !== null) {
@@ -75,6 +85,7 @@ export function useDashboardUpload (): UseDashboardUploadResult {
       return
     }
 
+    setLastBatchResult(null)
     dashboardAdapter.uploadSelectedFiles(nextFiles)
   }
 
@@ -92,10 +103,12 @@ export function useDashboardUpload (): UseDashboardUploadResult {
   }
 
   const uploadClipboardFiles = () => {
+    setLastBatchResult(null)
     dashboardAdapter.uploadClipboardFiles()
   }
 
   const uploadUrls = (urls: string[]) => {
+    setLastBatchResult(null)
     dashboardAdapter.uploadSelectedFiles(
       urls.map((url) => ({
         path: url
@@ -103,14 +116,33 @@ export function useDashboardUpload (): UseDashboardUploadResult {
     )
   }
 
+  const retryLastBatch = () => {
+    if (!lastBatchResult || lastBatchResult.failed.length === 0) {
+      return
+    }
+    const failedInputs = lastBatchResult.failed.map((f) => f.input)
+    setLastBatchResult(null)
+    dashboardAdapter.retryFailedUploads({
+      batchId: lastBatchResult.batchId,
+      failedInputs
+    })
+  }
+
+  const clearBatchResult = () => {
+    setLastBatchResult(null)
+  }
+
   return {
     fileInputRef,
     isUploading,
     uploadProgress,
+    lastBatchResult,
     startUpload,
     handleFileChange,
     uploadFileList,
     uploadClipboardFiles,
-    uploadUrls
+    uploadUrls,
+    retryLastBatch,
+    clearBatchResult
   }
 }

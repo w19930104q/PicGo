@@ -1,5 +1,6 @@
-import { LOG_INVALID_URL_LINES, SHOW_UPLOAD_PAGE_MENU } from '#/events/constants'
+import { LOG_INVALID_URL_LINES, RETRY_FAILED_UPLOADS, SHOW_UPLOAD_PAGE_MENU } from '#/events/constants'
 import { saveConfig, sendToMain } from '@/utils/dataSender'
+import type { RetryTask, UploadBatchResult } from '~/main/apis/app/uploader/types'
 
 export const dashboardAdapter = {
   uploadSelectedFiles (files: IFileWithPath[]) {
@@ -7,6 +8,9 @@ export const dashboardAdapter = {
   },
   uploadClipboardFiles () {
     sendToMain('uploadClipboardFilesFromUploadPage')
+  },
+  retryFailedUploads (retryTask: RetryTask) {
+    sendToMain(RETRY_FAILED_UPLOADS, retryTask)
   },
   openUploaderMenu () {
     sendToMain(SHOW_UPLOAD_PAGE_MENU)

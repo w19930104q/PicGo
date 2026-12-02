@@ -8,8 +8,9 @@ import { handleCopyUrl, handleUrlEncodeWithSetting, showNotification } from '~/m
 import { T } from '~/main/i18n/index'
 import logger from '@core/picgo/logger'
 import picgo from '@core/picgo'
+import { UPLOAD_BATCH_RESULT } from '~/universal/events/constants'
 import type { UploadOptions } from 'picgo'
-// import dayjs from 'dayjs'
+import type { RetryTask, UploadBatchResult } from './types'
 
 const handleClipboardUploading = async (options?: UploadOptions, webContents?: WebContents): Promise<false | ImgInfo[]> => {
   const useBuiltinClipboard = !!picgo.getConfig<boolean>('settings.useBuiltinClipboard')
@@ -31,11 +32,9 @@ export const uploadClipboardFilesWithInfo = async (options?: UploadOptions, webC
         showNotification({
           title: T('UPLOAD_SUCCEED'),
           body: img[0].imgUrl!
-          // icon: img[0].imgUrl
         })
       }, 100)
       await AlbumDB.getInstance().insert(img[0])
-      // trayWindow just be created in mac/windows, not in linux
       const trayWindow = windowManager.get(IWindowList.TRAY_WINDOW)
       if (trayWindow && !trayWindow.webContents.isDestroyed()) {
         trayWindow.webContents.send('clipboardFiles', [])
@@ -77,13 +76,23 @@ export const uploadSelectedFilesWithInfo = async (webContents: WebContents, file
         showNotification({
           title: T('UPLOAD_SUCCEED'),
           body: imgs[i].imgUrl!
-          // icon: files[i].path
         })
       }, i * 100)
       await AlbumDB.getInstance().insert(imgs[i])
     }
     handleCopyUrl(pasteText.join('\n'))
-    // trayWindow just be created in mac/windows, not in linux
+
+    // Notify about partial failures if any
+    const failedCount = input.length - imgs.length
+    if (failedCount > 0) {
+      setTimeout(() => {
+        showNotification({
+          title: T('UPLOAD_PARTIAL_FAILED'),
+          body: T('UPLOAD_PARTIAL_FAILED_COUNT', { success: imgs.length, failed: failedCount })
+        })
+      }, imgs.length * 100 + 200)
+    }
+
     const trayWindow = windowManager.get(IWindowList.TRAY_WINDOW)
     if (trayWindow && !trayWindow.webContents.isDestroyed()) {
       trayWindow.webContents.send(IRPCActionType.UPLOAD_COMPLETED, imgs)
@@ -96,6 +105,11 @@ export const uploadSelectedFilesWithInfo = async (webContents: WebContents, file
     }
     return imgs
   } else {
+    // All failed
+    showNotification({
+      title: T('UPLOAD_FAILED'),
+      body: T('UPLOAD_ALL_FAILED_COUNT', { count: input.length })
+    })
     return []
   }
 }
@@ -106,4 +120,51 @@ export const uploadSelectedFiles = async (webContents: WebContents, files: IFile
     .map(item => item.imgUrl)
     .filter((url): url is string => typeof url === 'string' && url !== '')
     .map(url => handleUrlEncodeWithSetting(url))
+}
+
+export const retryFailedUploads = async (retryTask: RetryTask, webContents: WebContents): Promise<UploadBatchResult> => {
+  logger.info(`retrying failed uploads for batch ${retryTask.batchId}: ${retryTask.failedInputs.length} items`)
+  const result = await uploader.retryFailedUploads(retryTask, webContents)
+
+  // Insert successful retries into album DB and send notifications
+  if (result.success.length > 0) {
+    for (let i = 0; i < result.success.length; i++) {
+      const img = result.success[i]
+      setTimeout(() => {
+        showNotification({
+          title: T('UPLOAD_SUCCEED'),
+          body: img.imgUrl!
+        })
+      }, i * 100)
+      await AlbumDB.getInstance().insert(img)
+    }
+
+    const trayWindow = windowManager.get(IWindowList.TRAY_WINDOW)
+    if (trayWindow && !trayWindow.webContents.isDestroyed()) {
+      trayWindow.webContents.send(IRPCActionType.UPLOAD_COMPLETED, result.success)
+    }
+    if (windowManager.has(IWindowList.SETTING_WINDOW)) {
+      const settingWindow = windowManager.get(IWindowList.SETTING_WINDOW)
+      if (settingWindow && !settingWindow.webContents.isDestroyed()) {
+        settingWindow.webContents.send(IRPCActionType.UPDATE_ALBUM)
+      }
+    }
+  }
+
+  // Notify about remaining failures
+  if (result.failed.length > 0) {
+    setTimeout(() => {
+      showNotification({
+        title: T('UPLOAD_RETRY_PARTIAL_FAILED'),
+        body: T('UPLOAD_RETRY_FAILED_COUNT', { success: result.success.length, failed: result.failed.length })
+      })
+    }, 500)
+  }
+
+  // Send batch result back to the originating webContents using the same IPC channel
+  if (!webContents.isDestroyed()) {
+    webContents.send(UPLOAD_BATCH_RESULT, result)
+  }
+
+  return result
 }

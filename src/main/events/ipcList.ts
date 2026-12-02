@@ -32,11 +32,13 @@ import {
   SHOW_PLUGIN_PAGE_MENU,
   SET_MINI_WINDOW_POS,
   GET_PICBEDS,
-  LOG_INVALID_URL_LINES
+  LOG_INVALID_URL_LINES,
+  RETRY_FAILED_UPLOADS
 } from '#/events/constants'
 import {
   uploadClipboardFiles,
-  uploadSelectedFiles
+  uploadSelectedFiles,
+  retryFailedUploads
 } from '~/main/apis/app/uploader/apis'
 import picgoCoreIPC from './picgoCoreIPC'
 import { handleCopyUrl, showNotification } from '~/main/utils/common'
@@ -45,6 +47,7 @@ import path from 'path'
 import { T } from '~/main/i18n'
 import { STORE_PATH } from '~/main/utils/env'
 import { privacyManager } from '~/main/utils/privacyManager'
+import type { RetryTask } from '~/main/apis/app/uploader/types'
 
 export default {
   listen () {
@@ -80,6 +83,10 @@ export default {
 
     ipcMain.on('uploadChoosedFiles', async (evt: IpcMainEvent, files: IFileWithPath[]) => {
       return uploadSelectedFiles(evt.sender, files)
+    })
+
+    ipcMain.on(RETRY_FAILED_UPLOADS, async (evt: IpcMainEvent, retryTask: RetryTask) => {
+      await retryFailedUploads(retryTask, evt.sender)
     })
 
     ipcMain.on('updateShortKey', (evt: IpcMainEvent, item: IShortKeyConfig, oldKey: string, from: string) => {

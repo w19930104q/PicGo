@@ -6,7 +6,9 @@ import { useNavigate } from '@tanstack/react-router'
 import {
   FolderOpenIcon,
   HistoryIcon,
-  UploadIcon
+  RefreshCwIcon,
+  UploadIcon,
+  XIcon
 } from 'lucide-react'
 import { handleCloudImportAll } from '@/adapters/cloud-album'
 import { AppMainCard } from '@/components/common/app-main-card'
@@ -36,6 +38,56 @@ function ProgressBar ({ value }: { value: number }) {
         className="bg-primary h-full rounded-full transition-all duration-300 ease-out"
         style={{ width: `${value}%` }}
       />
+    </div>
+  )
+}
+
+function BatchResultBanner ({
+  result,
+  onRetry,
+  onDismiss
+}: {
+  result: { batchId: string, success: unknown[], failed: unknown[] }
+  onRetry: () => void
+  onDismiss: () => void
+}) {
+  const { t } = useTranslation()
+  const { success, failed } = result
+  const hasFailures = failed.length > 0
+
+  return (
+    <div className={cn(
+      'animate-in fade-in slide-in-from-top-2 mx-auto mb-4 flex w-full max-w-md items-center gap-3 rounded-lg border px-4 py-3 text-sm shadow-sm',
+      hasFailures ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100' : 'border-green-200 bg-green-50 text-green-900 dark:border-green-800 dark:bg-green-950 dark:text-green-100'
+    )}>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">
+          {hasFailures
+            ? t('UPLOAD_PARTIAL_FAILED_COUNT', { success: success.length, failed: failed.length })
+            : t('UPLOAD_ALL_SUCCEED_COUNT', { count: success.length })}
+        </p>
+      </div>
+      {hasFailures
+        ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0 gap-1.5 border-amber-300 bg-white text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900 dark:text-amber-100 dark:hover:bg-amber-800"
+            onClick={onRetry}
+          >
+            <RefreshCwIcon className="size-3.5" />
+            {t('UPLOAD_RETRY')}
+          </Button>
+        )
+        : null}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="shrink-0 text-current opacity-60 hover:opacity-100"
+        onClick={onDismiss}
+      >
+        <XIcon className="size-3.5" />
+      </Button>
     </div>
   )
 }
@@ -75,11 +127,14 @@ export function PicGoDashboard () {
     fileInputRef,
     isUploading,
     uploadProgress,
+    lastBatchResult,
     startUpload,
     handleFileChange,
     uploadClipboardFiles,
     uploadFileList,
-    uploadUrls
+    uploadUrls,
+    retryLastBatch,
+    clearBatchResult
   } = useDashboardUpload()
 
   const { handleDrop, dispatchUrls } = useDashboardDropHandler({ uploadFileList, uploadUrls })
@@ -178,6 +233,15 @@ export function PicGoDashboard () {
             )
             : (
               <div className="relative mt-8 flex w-full flex-col items-center px-4">
+                {lastBatchResult
+                  ? (
+                    <BatchResultBanner
+                      result={lastBatchResult}
+                      onRetry={retryLastBatch}
+                      onDismiss={clearBatchResult}
+                    />
+                  )
+                  : null}
                 <div className="animate-in fade-in zoom-in flex flex-col items-center duration-500">
                   <div className="inline-flex size-24 rotate-3 items-center justify-center rounded-[2.5rem] bg-gradient-to-tr from-primary to-blue-400 shadow-2xl shadow-primary/20 transition-all duration-500 group-hover/dropzone:rotate-12 group-hover/dropzone:scale-110">
                     <UploadIcon className="size-11 text-white" />
