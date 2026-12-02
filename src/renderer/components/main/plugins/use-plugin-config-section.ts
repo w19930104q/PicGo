@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { pluginsAdapter } from "@/adapters/plugins"
+import { mergePluginSchema } from "@/components/common/merge-plugin-schema"
 import {
   usePluginConfigRefresh,
   type RefreshConfigSchemaTarget,
@@ -114,7 +115,9 @@ export function usePluginConfigSection({
       .then((nextSchema) => {
         if (cancelled) return
         if (nextSchema.length > 0) {
-          setLiveSchema(nextSchema)
+          const merged = mergePluginSchema(initialSchema, nextSchema, hydrated)
+          setLiveSchema(merged.schema)
+          setValues(merged.values)
         }
       })
       .catch((error) => {

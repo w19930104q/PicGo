@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { pluginsAdapter } from "@/adapters/plugins"
+import { mergePluginSchema } from "@/components/common/merge-plugin-schema"
 import {
   usePluginConfigRefresh,
   type RefreshConfigSchemaTarget,
@@ -113,10 +114,9 @@ export function useProviderConfigForm({
     fetchSchema(target, hydrated)
       .then((nextSchema) => {
         if (cancelled) return
-        setLiveSchema(nextSchema)
-        if (isDraftSelected) {
-          setValues(buildFormValues(nextSchema, selectedConfig))
-        }
+        const merged = mergePluginSchema(storedSchema, nextSchema, hydrated)
+        setLiveSchema(merged.schema)
+        setValues(merged.values)
       })
       .catch((error) => {
         if (cancelled) return
