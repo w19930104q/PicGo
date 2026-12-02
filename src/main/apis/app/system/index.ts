@@ -11,6 +11,7 @@ import picgo from '@core/picgo'
 import { AlbumDB } from '~/main/apis/core/datastore'
 import windowManager from 'apis/app/window/windowManager'
 import { IPasteStyle, IWindowList } from '#/types/enum'
+import { IRPCActionType } from '~/universal/types/enum'
 import pasteTemplate from '~/main/utils/pasteTemplate'
 import pkg from 'root/package.json'
 import { ensureFilePath, getClipboardFilePathList, handleCopyUrl, showNotification } from '~/main/utils/common'
@@ -241,6 +242,11 @@ export function createTray () {
         }
         handleCopyUrl(pasteText.join('\n'))
         if (!webContents.isDestroyed()) webContents.send('dragFiles', imgs)
+        const settingsContents = windowManager.get(IWindowList.SETTING_WINDOW)?.webContents
+        if (settingsContents && !settingsContents.isDestroyed()) {
+          settingsContents.send(IRPCActionType.UPDATE_ALBUM)
+          settingsContents.send(IRPCActionType.UPLOAD_COMPLETED, imgs)
+        }
       }
     })
     // toggleWindow()

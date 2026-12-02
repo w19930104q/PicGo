@@ -45,6 +45,7 @@ export const uploadClipboardFilesWithInfo = async (options?: UploadOptions, webC
         const settingWindow = windowManager.get(IWindowList.SETTING_WINDOW)
         if (settingWindow && !settingWindow.webContents.isDestroyed()) {
           settingWindow.webContents.send(IRPCActionType.UPDATE_ALBUM)
+          settingWindow.webContents.send(IRPCActionType.UPLOAD_COMPLETED, img)
         }
       }
       return img
@@ -92,6 +93,7 @@ export const uploadSelectedFilesWithInfo = async (webContents: WebContents, file
       const settingWindow = windowManager.get(IWindowList.SETTING_WINDOW)
       if (settingWindow && !settingWindow.webContents.isDestroyed()) {
         settingWindow.webContents.send(IRPCActionType.UPDATE_ALBUM)
+        settingWindow.webContents.send(IRPCActionType.UPLOAD_COMPLETED, imgs)
       }
     }
     return imgs

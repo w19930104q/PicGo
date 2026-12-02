@@ -69,9 +69,14 @@ export default {
         const settingsContents = windowManager.get(IWindowList.SETTING_WINDOW)?.webContents
         if (settingsContents && !settingsContents.isDestroyed()) {
           settingsContents.send(IRPCActionType.UPDATE_ALBUM)
+          settingsContents.send(IRPCActionType.UPLOAD_COMPLETED, img)
         }
+        if (!webContents.isDestroyed()) {
+          webContents.send(IRPCActionType.UPLOAD_COMPLETED, img)
+        }
+      } else if (!webContents.isDestroyed()) {
+        webContents.send(IRPCActionType.UPLOAD_COMPLETED)
       }
-      if (!webContents.isDestroyed()) webContents.send(IRPCActionType.UPLOAD_COMPLETED)
     })
 
     ipcMain.on('uploadClipboardFilesFromUploadPage', async (evt: IpcMainEvent) => {

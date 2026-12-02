@@ -151,6 +151,17 @@ export function PicGoAlbum() {
   })
   useIPCOn(IRPCActionType.UPDATE_ALBUM, handleLocalAlbumUpdated)
 
+  const handleUploadCompleted = useMemoizedFn((uploadedItems: ImgInfo[] = []) => {
+    if (isCloud || uploadedItems.length === 0) return
+    const photos = buildAlbumPhotos(uploadedItems, picBeds, configMap)
+    setImages((prev) => {
+      const existingIds = new Set(prev.map((item) => item.id))
+      const newPhotos = photos.filter((photo) => !existingIds.has(photo.id))
+      return [...newPhotos, ...prev]
+    })
+  })
+  useIPCOn(IRPCActionType.UPLOAD_COMPLETED, handleUploadCompleted)
+
   const loadCloudFirstPage = useMemoizedFn(async () => {
     const requestId = cloudFirstPageRequestIdRef.current + 1
     cloudFirstPageRequestIdRef.current = requestId
