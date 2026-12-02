@@ -143,10 +143,14 @@ export function PicGoAlbum() {
     displayImages.length > 0 && selectedIds.length === displayImages.length
 
   const [refreshNonce, setRefreshNonce] = useState(0)
+  const pendingLocalUpdateRef = useRef(false)
 
   const handleLocalAlbumUpdated = useMemoizedFn(() => {
     if (!isCloud) {
       setRefreshNonce((value) => value + 1)
+      pendingLocalUpdateRef.current = false
+    } else {
+      pendingLocalUpdateRef.current = true
     }
   })
   useIPCOn(IRPCActionType.UPDATE_ALBUM, handleLocalAlbumUpdated)
@@ -399,12 +403,17 @@ export function PicGoAlbum() {
   useEffect(() => {
     if (prevAlbumSourceRef.current === albumSource) return
     prevAlbumSourceRef.current = albumSource
+    setImages([])
     setNavContext({ type: NavType.All, value: allPhotosKey })
     setSelection([])
     setSearchValue("")
     if (albumSource === AlbumSource.CLOUD) {
       albumStoreActions.setCloudTypeFilter("")
       albumStoreActions.setCloudSearch("")
+    }
+    if (albumSource === AlbumSource.LOCAL && pendingLocalUpdateRef.current) {
+      pendingLocalUpdateRef.current = false
+      setRefreshNonce((value) => value + 1)
     }
   }, [albumSource])
 

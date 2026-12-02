@@ -73,6 +73,13 @@ export const albumStoreActions = {
   async setAlbumSource (source: AlbumSource) {
     useAlbumStore.setState((state) => {
       state.albumSource = source
+      // Reset cloud pagination synchronously when switching sources so the
+      // grid clears immediately and never shows stale cloud data from a
+      // previous cloud visit during the transition.
+      state.cloudItems = []
+      state.cloudTotal = 0
+      state.cloudOffset = 0
+      state.cloudHasMore = true
     })
 
     await rendererStorage.setItem(PICGO_GUI_GALLERY_ALBUM_SOURCE_KEY, source)

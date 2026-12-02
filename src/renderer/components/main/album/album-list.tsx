@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 
 export type AlbumListItem = {
   id: number
+  dbId: string
   imgUrl: string
   originImgUrl?: string
   alt?: string
@@ -236,7 +237,7 @@ export function AlbumList({
           context={tableContext}
           customScrollParent={scrollParent ?? undefined}
           components={albumTableComponents}
-          computeItemKey={(_, item) => item.id}
+          computeItemKey={(_, item) => item.dbId}
           endReached={onEndReached}
           fixedHeaderContent={() => (
             <TableRow>
